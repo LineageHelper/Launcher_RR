@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <UseWindowsForms>true</UseWindowsForms>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AssemblyName>Launcher</AssemblyName>
+    <Version>0.0.1</Version>
+    <Repo Condition="'$(Repo)' == ''">none</Repo>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Remove="templates\**" />
+    <AssemblyAttribute Include="System.Reflection.AssemblyMetadataAttribute">
+      <_Parameter1>Repo</_Parameter1>
+      <_Parameter2>$(Repo)</_Parameter2>
+    </AssemblyAttribute>
+  </ItemGroup>
+</Project>

@@ -1,0 +1,5 @@
+[
+  { "id": "dps_core", "name": "DPS CORE", "description": "Метр урона", "repo": "LineageHelper/dps-core", "asset": "DPS_CORE.zip", "exe": "DPS_CORE.exe", "keep": [] },
+  { "id": "ravenmeter", "name": "Raven Meter", "description": "Метр урона с уведомлениями в Telegram", "repo": "LineageHelper/ravenmeter", "asset": "RavenMeter.zip", "exe": "RavenMeter.exe", "keep": ["config.json"] },
+  { "id": "ravenbot", "name": "RavenBot", "description": "Версия на C#", "repo": "LineageHelper/ravenbot", "asset": "RavenBot.zip", "exe": "RavenBot.exe", "keep": ["config.json"] }
+]

@@ -1,0 +1,29 @@
+name: release
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Версия, например v1.0.0'
+        required: true
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: windows-latest
+    env:
+      TAG: ${{ inputs.version || github.ref_name }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.14'
+      - run: pip install pyinstaller -r requirements.txt
+      # DPS_CORE: NAME=DPS_CORE, вход run.py. RavenMeter: поменяйте имя и входной файл
+      - run: pyinstaller --noconfirm --windowed --name DPS_CORE --collect-all dearpygui run.py
+      - run: Compress-Archive -Path dist/DPS_CORE/* -DestinationPath DPS_CORE.zip
+      - shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$TAG" DPS_CORE.zip --target "$GITHUB_SHA" --title "$TAG" --generate-notes
