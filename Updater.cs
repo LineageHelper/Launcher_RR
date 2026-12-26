@@ -6,7 +6,8 @@ using System.Text.Json;
 
 namespace Launcher;
 
-public record AppInfo(string Id, string Name, string Description, string Repo, string Asset, string Exe, string[]? Keep);
+public record AppInfo(string Id, string Name, string Description, string Repo, string Asset, string Exe, string[]? Keep,
+    string? DescriptionUk = null, string? DescriptionEn = null);
 public record Release(string Tag, string Url);
 
 static class Updater
@@ -46,7 +47,7 @@ static class Updater
         foreach (var a in doc.RootElement.GetProperty("assets").EnumerateArray())
             if (string.Equals(a.GetProperty("name").GetString(), asset, StringComparison.OrdinalIgnoreCase))
                 return new Release(tag, a.GetProperty("browser_download_url").GetString()!);
-        throw new Exception($"В релизе {tag} нет файла {asset}");
+        throw new Exception($"{L.T("noAsset")}: {asset} ({tag})");
     }
 
     static async Task Download(string url, string file, IProgress<int> progress)
@@ -64,7 +65,7 @@ static class Updater
             done += n;
             if (total > 0) progress.Report((int)(done * 100 / total));
         }
-        if (total > 0 && done != total) throw new Exception("Файл скачан не полностью");
+        if (total > 0 && done != total) throw new Exception(L.T("partial"));
     }
 
     public static string Dir(AppInfo a) => Path.Combine(Root, "apps", a.Id);

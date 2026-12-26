@@ -22,12 +22,13 @@ class MainForm : Form
     [DllImport("user32.dll")] static extern bool ReleaseCapture();
     [DllImport("user32.dll")] static extern IntPtr SendMessage(IntPtr h, int msg, int w, int l);
 
+    static readonly Icon AppIcon = System.Drawing.Icon.ExtractAssociatedIcon(Environment.ProcessPath!) ?? SystemIcons.Application;
     readonly List<(RectangleF R, Action A)> hits = new();
-    readonly NotifyIcon tray = new() { Icon = SystemIcons.Application, Text = "Launcher RR", Visible = true };
+    readonly NotifyIcon tray = new() { Icon = AppIcon, Text = "Launcher RR", Visible = true };
     readonly float s;
     List<Item> items = new();
     PointF mouse;
-    string status = "";
+    Func<string> status = () => "";
     string? overlay;
     int percent, scroll;
     bool busy, hidden;
@@ -35,6 +36,7 @@ class MainForm : Form
     public MainForm(bool autostart)
     {
         Text = "Launcher RR";
+        Icon = AppIcon;
         FormBorderStyle = FormBorderStyle.None;
         AutoScaleMode = AutoScaleMode.None;
         DoubleBuffered = true;
@@ -45,14 +47,31 @@ class MainForm : Form
 
         tray.DoubleClick += (_, _) => Open();
         tray.BalloonTipClicked += (_, _) => Open();
-        var menu = new ContextMenuStrip();
-        menu.Items.Add("Открыть", null, (_, _) => Open());
-        menu.Items.Add("Выход", null, (_, _) => Close());
-        tray.ContextMenuStrip = menu;
+        BuildTrayMenu();
         FormClosed += (_, _) => tray.Dispose();
 
         hidden = autostart;
         if (hidden) { WindowState = FormWindowState.Minimized; ShowInTaskbar = false; }
+    }
+
+    void BuildTrayMenu()
+    {
+        var menu = new ContextMenuStrip();
+        menu.Items.Add(L.T("open"), null, (_, _) => Open());
+        menu.Items.Add(L.T("exit"), null, (_, _) => Close());
+        tray.ContextMenuStrip = menu;
+    }
+
+    void ShowLanguages()
+    {
+        var m = new ContextMenuStrip();
+        for (int n = 0; n < L.Names.Length; n++)
+        {
+            int index = n;
+            m.Items.Add(new ToolStripMenuItem(L.Names[n], null, (_, _) => { L.Set(index); BuildTrayMenu(); Invalidate(); })
+                { Checked = L.Index == n });
+        }
+        m.Show(this, new Point((int)(640 * s), (int)(56 * s)));
     }
 
     protected override CreateParams CreateParams
@@ -84,17 +103,17 @@ class MainForm : Form
     {
         if (busy) return;
         busy = true;
-        status = "Проверка обновлений…";
+        status = () => L.T("checking");
         Invalidate();
         try
         {
-            if (Updater.Repo == "none") { status = "Соберите лаунчер через GitHub Actions"; return; }
+            if (Updater.Repo == "none") { status = () => L.T("noRepo"); return; }
             try
             {
                 var self = await Updater.SelfUpdate();
                 if (self != null)
                 {
-                    overlay = "Обновление лаунчера " + self.Tag;
+                    overlay = L.T("selfUpdate") + " " + self.Tag;
                     percent = 0;
                     await Updater.ApplySelf(self, Report());
                     Program.Lock!.ReleaseMutex();
@@ -117,26 +136,26 @@ class MainForm : Form
             items = list;
             var updates = string.Join(", ", list.Where(i => i.Update).Select(i => i.App.Name));
             var errors = list.Count(i => i.Error != null);
-            status = updates != "" ? "Есть обновления: " + updates
-                : errors > 0 ? $"Не удалось проверить программ: {errors}" : "Всё актуально";
+            status = () => updates != "" ? $"{L.T("updates")}: {updates}"
+                : errors > 0 ? $"{L.T("failed")}: {errors}" : L.T("upToDate");
             if (fromAutostart && updates != "")
-                tray.ShowBalloonTip(8000, "Есть обновления", updates, ToolTipIcon.Info);
+                tray.ShowBalloonTip(8000, L.T("updates"), updates, ToolTipIcon.Info);
         }
-        catch (Exception ex) { status = "Ошибка: " + ex.Message; }
+        catch (Exception ex) { status = () => $"{L.T("error")}: {ex.Message}"; }
         finally { busy = false; Invalidate(); }
     }
 
     async Task Install(Item i)
     {
-        if (busy || i.Rel == null) { if (i.Error != null) status = i.Error; Invalidate(); return; }
+        if (busy || i.Rel == null) { if (i.Error != null) status = () => $"{i.App.Name}: {L.T("noRelease")}"; Invalidate(); return; }
         busy = true;
         overlay = i.App.Name;
         percent = 0;
         Invalidate();
-        string? fail = null;
+        Func<string>? fail = null;
         try { await Updater.Install(i.App, i.Rel, Report()); }
-        catch (IOException) { fail = $"Закройте {i.App.Name} и повторите"; }
-        catch (Exception ex) { fail = "Ошибка: " + ex.Message; }
+        catch (IOException) { fail = () => $"{i.App.Name}: {L.T("close")}"; }
+        catch (Exception ex) { fail = () => $"{L.T("error")}: {ex.Message}"; }
         busy = false;
         overlay = null;
         await Check(false);
@@ -148,15 +167,15 @@ class MainForm : Form
     {
         var exe = Path.Combine(Updater.Dir(i.App), i.App.Exe);
         try { Process.Start(new ProcessStartInfo(exe) { UseShellExecute = true, WorkingDirectory = Path.GetDirectoryName(exe) }); }
-        catch (Exception ex) { status = "Не запустилось: " + ex.Message; Invalidate(); }
+        catch (Exception ex) { status = () => $"{L.T("noStart")}: {ex.Message}"; Invalidate(); }
     }
 
     void ShowMenu()
     {
         var m = new ContextMenuStrip();
-        m.Items.Add("Проверить обновления", null, async (_, _) => await Check(false));
+        m.Items.Add(L.T("check"), null, async (_, _) => await Check(false));
         using var key = Registry.CurrentUser.OpenSubKey(RunKey);
-        var auto = new ToolStripMenuItem("Запускать вместе с Windows") { Checked = key?.GetValue("MyLauncher") != null };
+        var auto = new ToolStripMenuItem(L.T("autostart")) { Checked = key?.GetValue("MyLauncher") != null };
         auto.Click += (_, _) =>
         {
             using var k = Registry.CurrentUser.CreateSubKey(RunKey);
@@ -164,7 +183,7 @@ class MainForm : Form
             else k.SetValue("MyLauncher", $"\"{Environment.ProcessPath}\" --autostart");
         };
         m.Items.Add(auto);
-        m.Items.Add("Открыть папку программ", null, (_, _) =>
+        m.Items.Add(L.T("folder"), null, (_, _) =>
             Process.Start("explorer.exe", $"\"{Directory.CreateDirectory(Path.Combine(Updater.Root, "apps")).FullName}\""));
         m.Show(this, new Point((int)(80 * s), (int)(60 * s)));
     }
@@ -249,9 +268,13 @@ class MainForm : Form
         // шапка
         Logo(g, 20, 16, 40, Orange, "RR");
         for (int y = 30; y <= 42; y += 6) g.DrawLine(white, 80, y, 98, y);
-        Str(g, "МЕНЮ", 13, Color.White, new RectangleF(108, 27, 60, 20));
+        Str(g, L.T("menu"), 13, Color.White, new RectangleF(108, 27, 60, 20));
         hits.Add((new RectangleF(72, 20, 100, 32), ShowMenu));
         Str(g, "LAUNCHER RR", 22, Color.White, new RectangleF(0, 0, W, Top0), false, true);
+        var lang = new RectangleF(640, 22, 52, 28);
+        Box(g, lang, Over(lang) ? cardBrush : null, Line, 10);
+        Str(g, new[] { "RU", "UA", "EN" }[L.Index] + " ▾", 13, Color.White, lang, false, true);
+        hits.Add((lang, ShowLanguages));
         g.DrawLine(white, 718, 36, 732, 36);
         hits.Add((new RectangleF(708, 20, 34, 32), () => WindowState = FormWindowState.Minimized));
         g.DrawLine(white, 759, 30, 771, 42);
@@ -265,11 +288,11 @@ class MainForm : Form
         // низ
         var gh = new RectangleF(136, 585, 260, 40);
         Box(g, gh, Over(gh) ? cardBrush : null, Blue, 14);
-        Str(g, "ОТКРЫТЬ GITHUB", 13, Color.White, gh, false, true);
+        Str(g, L.T("github").ToUpper(), 13, Color.White, gh, false, true);
         hits.Add((gh, () => Process.Start(new ProcessStartInfo("https://github.com/" + Updater.Repo) { UseShellExecute = true })));
         var check = new RectangleF(404, 585, 260, 40);
         using (var grad = new LinearGradientBrush(check, Orange, Orange2, 0f)) Box(g, check, grad, Over(check) ? Color.White : null, 14);
-        Str(g, "ПРОВЕРИТЬ ОБНОВЛЕНИЯ", 13, Color.White, check, false, true);
+        Str(g, L.T("check").ToUpper(), 13, Color.White, check, false, true);
         hits.Add((check, async () => await Check(false)));
     }
 
@@ -286,8 +309,8 @@ class MainForm : Form
             var initials = string.Concat(i.App.Name.Split(' ', StringSplitOptions.RemoveEmptyEntries).Take(2).Select(w => w[0]));
             Logo(g, r.X + 20, r.Y + 28, 44, colors[n % colors.Length], initials.ToUpper());
             Str(g, i.App.Name, 15, Color.White, new RectangleF(r.X + 82, r.Y + 14, 205, 22), true);
-            Str(g, i.App.Description, 12, Dim, new RectangleF(r.X + 82, r.Y + 37, 205, 34));
-            var info = i.Error != null ? "Нет релиза или сети" : i.Update ? $"{i.Installed} → {i.Rel!.Tag}" : i.Installed ?? i.Rel!.Tag;
+            Str(g, (L.Index == 1 ? i.App.DescriptionUk : L.Index == 2 ? i.App.DescriptionEn : null) ?? i.App.Description, 12, Dim, new RectangleF(r.X + 82, r.Y + 37, 205, 34));
+            var info = i.Error != null ? L.T("noRelease") : i.Update ? $"{i.Installed} → {i.Rel!.Tag}" : i.Installed ?? i.Rel!.Tag;
             Str(g, info, 11, i.Error != null ? C("FF8A80") : i.Update ? Blue : Dim, new RectangleF(r.X + 82, r.Y + 75, 205, 18));
 
             bool download = i.Installed == null || i.Update;
@@ -312,7 +335,7 @@ class MainForm : Form
             hits.Add((b, async () => { if (download) await Install(i); else Launch(i); }));
         }
         g.ResetClip();
-        Str(g, status, 12, Dim, new RectangleF(20, Bottom0 - 26, W - 40, 22), false, true);
+        Str(g, status(), 12, Dim, new RectangleF(20, Bottom0 - 26, W - 40, 22), false, true);
     }
 
     void DrawOverlay(Graphics g)
@@ -321,8 +344,8 @@ class MainForm : Form
         using var pen = new Pen(Bg, 7) { EndCap = LineCap.ArrowAnchor };
         g.DrawArc(pen, 378, 168, 44, 44, 190, 140);
         g.DrawArc(pen, 378, 168, 44, 44, 10, 140);
-        Str(g, "Загрузка обновления", 22, Color.White, new RectangleF(0, 252, W, 34), true, true);
-        Str(g, overlay + "\nПожалуйста, подождите чуть-чуть.", 13, Dim, new RectangleF(0, 292, W, 48), false, true);
+        Str(g, L.T("loading"), 22, Color.White, new RectangleF(0, 252, W, 34), true, true);
+        Str(g, overlay + "\n" + L.T("wait"), 13, Dim, new RectangleF(0, 292, W, 48), false, true);
         var bar = new RectangleF(250, 362, 300, 22);
         using var back = new SolidBrush(C("34354A"));
         Box(g, bar, back, null, 8);
